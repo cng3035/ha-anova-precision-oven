@@ -16,6 +16,8 @@ PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
     Platform.CLIMATE,
     Platform.SWITCH,
+    Platform.NUMBER,
+    Platform.SELECT,
 ]
 
 

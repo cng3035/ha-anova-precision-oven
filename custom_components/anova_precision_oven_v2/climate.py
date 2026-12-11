@@ -73,12 +73,17 @@ class AnovaOvenClimate(AnovaOvenEntity, ClimateEntity):
     _attr_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_supported_features = (
         ClimateEntityFeature.TARGET_TEMPERATURE
+        | ClimateEntityFeature.TARGET_HUMIDITY
+        | ClimateEntityFeature.FAN_MODE
         | ClimateEntityFeature.TURN_ON
         | ClimateEntityFeature.TURN_OFF
     )
     _attr_hvac_modes = [HVACMode.OFF, HVACMode.HEAT]
+    _attr_fan_modes = ["off", "low", "mid", "high"]
     _attr_min_temp = TEMP_MIN_CELSIUS
     _attr_max_temp = TEMP_MAX_CELSIUS
+    _attr_min_humidity = 0
+    _attr_max_humidity = 100
     _attr_target_temperature_step = 1
 
     def __init__(
@@ -146,6 +151,51 @@ class AnovaOvenClimate(AnovaOvenEntity, ClimateEntity):
         )
 
     @property
+    def current_humidity(self) -> float | None:
+        """Return the current humidity / steam percentage."""
+        state = self.coordinator.get_device_state(self._device_id)
+        if not state:
+            return None
+        steam = state.get("nodes", {}).get("steamGenerators", {})
+        val = steam.get("relativeHumidity", {}).get("current")
+        if val is None:
+            val = steam.get("steamPercentage", {}).get("current")
+        return val
+
+    @property
+    def target_humidity(self) -> float | None:
+        """Return the target humidity / steam percentage."""
+        state = self.coordinator.get_device_state(self._device_id)
+        if not state:
+            return None
+        steam = state.get("nodes", {}).get("steamGenerators", {})
+        val = steam.get("relativeHumidity", {}).get("setpoint")
+        if val is None:
+            val = steam.get("steamPercentage", {}).get("setpoint")
+        if val is None:
+            val = self.coordinator.get_cook_settings(self._device_id).get("humidity")
+        return val
+
+    @property
+    def fan_mode(self) -> str | None:
+        """Return the current fan mode."""
+        state = self.coordinator.get_device_state(self._device_id)
+        if not state:
+            return None
+        raw = state.get("nodes", {}).get("fan", {}).get("speed")
+        if isinstance(raw, str) and raw.lower() in self._attr_fan_modes:
+            return raw.lower()
+        if isinstance(raw, (int, float)):
+            if raw <= 0:
+                return "off"
+            if raw <= 33:
+                return "low"
+            if raw <= 66:
+                return "mid"
+            return "high"
+        return self.coordinator.get_cook_settings(self._device_id).get("fan_mode")
+
+    @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return additional state attributes."""
         state = self.coordinator.get_device_state(self._device_id)
@@ -205,7 +255,24 @@ class AnovaOvenClimate(AnovaOvenEntity, ClimateEntity):
         if self.hvac_mode == HVACMode.HEAT:
             await self._async_start_cook(temperature)
         else:
-            _LOGGER.warning("Cannot set temperature when oven is off")
+            await self.coordinator.async_update_cook_settings(
+                self._device_id, start=False, temperature_celsius=temperature
+            )
+
+    async def async_set_humidity(self, humidity: int) -> None:
+        """Set new target humidity / steam percentage."""
+        await self.coordinator.async_update_cook_settings(
+            self._device_id, start=False, humidity=int(humidity)
+        )
+
+    async def async_set_fan_mode(self, fan_mode: str) -> None:
+        """Set new fan mode."""
+        if fan_mode not in self._attr_fan_modes:
+            _LOGGER.warning("Unsupported fan mode: %s", fan_mode)
+            return
+        await self.coordinator.async_update_cook_settings(
+            self._device_id, start=False, fan_mode=fan_mode
+        )
 
     async def async_turn_on(self) -> None:
         """Turn on the oven."""
@@ -232,25 +299,11 @@ class AnovaOvenClimate(AnovaOvenEntity, ClimateEntity):
             _LOGGER.error("Failed to stop oven: %s", err)
 
     async def _async_start_cook(self, temperature: float) -> None:
-        """Start cooking with specified temperature.
-
-        Note: this always starts a fresh single-stage dry-mode cook with
-        default fan speed, humidity, and top+rear heating. It will
-        overwrite any in-progress multi-stage or steam cook started from
-        the Anova app.
-        """
-        device_info = self.coordinator.get_device_info(self._device_id)
-        device_type = (
-            device_info.get("type", OVEN_TYPE_V1) if device_info else OVEN_TYPE_V1
-        )
-
-        payload = self._create_cook_payload(temperature, device_type)
-
+        """Start cooking with specified temperature and current cook settings."""
         try:
-            await self.coordinator.send_command(
-                self._device_id, CMD_APO_START, payload
+            await self.coordinator.async_update_cook_settings(
+                self._device_id, start=True, temperature_celsius=temperature
             )
-            await self.coordinator.async_request_refresh()
         except Exception as err:
             _LOGGER.error("Failed to start oven: %s", err)
 

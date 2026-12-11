@@ -12,6 +12,7 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntityDescription,
 )
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .coordinator import AnovaOvenConfigEntry, AnovaOvenCoordinator
@@ -72,6 +73,113 @@ BINARY_SENSOR_DESCRIPTIONS: tuple[AnovaOvenBinarySensorDescription, ...] = (
         name="Vent",
         device_class=BinarySensorDeviceClass.OPENING,
         is_on_fn=lambda s: _vent_is_open(s),
+    ),
+    # --- Additional Precision Oven 2 binary sensors ---
+    AnovaOvenBinarySensorDescription(
+        key="water_tank_low",
+        name="Water tank low",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        is_on_fn=lambda s: bool(
+            s.get("nodes", {}).get("waterTank", {}).get("low", False)
+        ),
+    ),
+    AnovaOvenBinarySensorDescription(
+        key="water_tank_removed",
+        name="Water tank removed",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        is_on_fn=lambda s: bool(
+            s.get("nodes", {}).get("waterTank", {}).get("removed", False)
+        ),
+    ),
+    AnovaOvenBinarySensorDescription(
+        key="waste_water_tank_full",
+        name="Waste water tank full",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        is_on_fn=lambda s: bool(
+            s.get("nodes", {}).get("wasteWaterTank", {}).get("full", False)
+        ),
+    ),
+    AnovaOvenBinarySensorDescription(
+        key="waste_water_tank_removed",
+        name="Waste water tank removed",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        is_on_fn=lambda s: bool(
+            s.get("nodes", {}).get("wasteWaterTank", {}).get("removed", False)
+        ),
+    ),
+    AnovaOvenBinarySensorDescription(
+        key="descale_required",
+        name="Descale required",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        is_on_fn=lambda s: bool(
+            s.get("nodes", {})
+            .get("steamGenerators", {})
+            .get("boiler", {})
+            .get("descaleRequired", False)
+        ),
+    ),
+    AnovaOvenBinarySensorDescription(
+        key="cavity_occupied",
+        name="Cavity occupied",
+        device_class=BinarySensorDeviceClass.OCCUPANCY,
+        is_on_fn=lambda s: (
+            not s.get("nodes", {}).get("cavityCamera", {}).get("isEmpty", True)
+            if "cavityCamera" in s.get("nodes", {})
+            else None
+        ),
+        extra_attrs_fn=lambda s: {
+            "detection": s.get("nodes", {}).get("cavityCamera", {}).get("detection"),
+            "last_detection_millis": s.get("nodes", {})
+            .get("cavityCamera", {})
+            .get("lastDetectionMillis"),
+        },
+    ),
+    AnovaOvenBinarySensorDescription(
+        key="cavity_camera_enabled",
+        name="Cavity camera",
+        icon="mdi:camera",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        is_on_fn=lambda s: bool(
+            s.get("nodes", {}).get("cavityCamera", {}).get("enabled", False)
+        ),
+        extra_attrs_fn=lambda s: {
+            "streaming": s.get("nodes", {})
+            .get("cavityCamera", {})
+            .get("streaming", False),
+        },
+    ),
+    AnovaOvenBinarySensorDescription(
+        key="cavity_overheated",
+        name="Cavity overheated",
+        device_class=BinarySensorDeviceClass.HEAT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        is_on_fn=lambda s: bool(s.get("state", {}).get("cavityOverheated", False)),
+    ),
+    AnovaOvenBinarySensorDescription(
+        key="power_board_fan",
+        name="Power board fan",
+        device_class=BinarySensorDeviceClass.RUNNING,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        is_on_fn=lambda s: bool(
+            s.get("nodes", {}).get("powerBoardFan", {}).get("on", False)
+        ),
+    ),
+    AnovaOvenBinarySensorDescription(
+        key="triacs_failed",
+        name="Triacs failed",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        is_on_fn=lambda s: bool(s.get("systemInfo", {}).get("triacsFailed", False)),
+    ),
+    AnovaOvenBinarySensorDescription(
+        key="door_lamp",
+        name="Door lamp",
+        device_class=BinarySensorDeviceClass.LIGHT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        is_on_fn=lambda s: bool(
+            s.get("nodes", {}).get("doorLamp", {}).get("on", False)
+        ),
     ),
 )
 

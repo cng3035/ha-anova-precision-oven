@@ -15,6 +15,9 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import (
     PERCENTAGE,
+    UnitOfElectricPotential,
+    UnitOfFrequency,
+    UnitOfPower,
     UnitOfTemperature,
     UnitOfTime,
 )
@@ -262,6 +265,253 @@ SENSOR_DESCRIPTIONS: tuple[AnovaOvenSensorDescription, ...] = (
         ),
         extra_attrs_fn=lambda s: _cook_session_attrs(s),
     ),
+    # --- Additional Precision Oven 2 sensors ---
+    AnovaOvenSensorDescription(
+        key="temp_dry_top",
+        name="Dry top temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        value_fn=lambda s: _get_nested(
+            s, "nodes", "temperatureBulbs", "dryTop", "current", "celsius"
+        ),
+    ),
+    AnovaOvenSensorDescription(
+        key="temp_dry_bottom",
+        name="Dry bottom temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        value_fn=lambda s: _get_nested(
+            s, "nodes", "temperatureBulbs", "dryBottom", "current", "celsius"
+        ),
+    ),
+    AnovaOvenSensorDescription(
+        key="boiler_temp",
+        name="Boiler temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: _get_nested(
+            s, "nodes", "steamGenerators", "boiler", "celsius"
+        ),
+    ),
+    AnovaOvenSensorDescription(
+        key="evaporator_temp",
+        name="Evaporator temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: _get_nested(
+            s, "nodes", "steamGenerators", "evaporator", "celsius"
+        ),
+    ),
+    AnovaOvenSensorDescription(
+        key="display_board_temp",
+        name="Display board temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: _get_nested(s, "nodes", "displayBoard", "celsius"),
+    ),
+    AnovaOvenSensorDescription(
+        key="total_heating_power",
+        name="Total heating power",
+        device_class=SensorDeviceClass.POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfPower.WATT,
+        value_fn=lambda s: _total_heating_power(s),
+        extra_attrs_fn=lambda s: {
+            k: v
+            for k, v in {
+                "top_watts": _get_nested(s, "nodes", "heatingElements", "top", "watts"),
+                "bottom_watts": _get_nested(
+                    s, "nodes", "heatingElements", "bottom", "watts"
+                ),
+                "rear_watts": _get_nested(
+                    s, "nodes", "heatingElements", "rear", "watts"
+                ),
+                "boiler_watts": _get_nested(
+                    s, "nodes", "steamGenerators", "boiler", "watts"
+                ),
+                "evaporator_watts": _get_nested(
+                    s, "nodes", "steamGenerators", "evaporator", "watts"
+                ),
+            }.items()
+            if v is not None
+        },
+    ),
+    AnovaOvenSensorDescription(
+        key="top_element_power",
+        name="Top element power",
+        device_class=SensorDeviceClass.POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfPower.WATT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: _get_nested(s, "nodes", "heatingElements", "top", "watts"),
+    ),
+    AnovaOvenSensorDescription(
+        key="bottom_element_power",
+        name="Bottom element power",
+        device_class=SensorDeviceClass.POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfPower.WATT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: _get_nested(
+            s, "nodes", "heatingElements", "bottom", "watts"
+        ),
+    ),
+    AnovaOvenSensorDescription(
+        key="rear_element_power",
+        name="Rear element power",
+        device_class=SensorDeviceClass.POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfPower.WATT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: _get_nested(s, "nodes", "heatingElements", "rear", "watts"),
+    ),
+    AnovaOvenSensorDescription(
+        key="boiler_power",
+        name="Boiler power",
+        device_class=SensorDeviceClass.POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfPower.WATT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: _get_nested(
+            s, "nodes", "steamGenerators", "boiler", "watts"
+        ),
+    ),
+    AnovaOvenSensorDescription(
+        key="evaporator_power",
+        name="Evaporator power",
+        device_class=SensorDeviceClass.POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfPower.WATT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: _get_nested(
+            s, "nodes", "steamGenerators", "evaporator", "watts"
+        ),
+    ),
+    AnovaOvenSensorDescription(
+        key="top_element_hours",
+        name="Top element usage",
+        device_class=SensorDeviceClass.DURATION,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        native_unit_of_measurement=UnitOfTime.HOURS,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: _get_nested(
+            s, "nodes", "heatingElements", "top", "usageHours"
+        ),
+    ),
+    AnovaOvenSensorDescription(
+        key="bottom_element_hours",
+        name="Bottom element usage",
+        device_class=SensorDeviceClass.DURATION,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        native_unit_of_measurement=UnitOfTime.HOURS,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: _get_nested(
+            s, "nodes", "heatingElements", "bottom", "usageHours"
+        ),
+    ),
+    AnovaOvenSensorDescription(
+        key="rear_element_hours",
+        name="Rear element usage",
+        device_class=SensorDeviceClass.DURATION,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        native_unit_of_measurement=UnitOfTime.HOURS,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: _get_nested(
+            s, "nodes", "heatingElements", "rear", "usageHours"
+        ),
+    ),
+    AnovaOvenSensorDescription(
+        key="boiler_hours",
+        name="Boiler usage",
+        device_class=SensorDeviceClass.DURATION,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        native_unit_of_measurement=UnitOfTime.HOURS,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: _get_nested(
+            s, "nodes", "steamGenerators", "boiler", "usageHours"
+        ),
+    ),
+    AnovaOvenSensorDescription(
+        key="evaporator_hours",
+        name="Evaporator usage",
+        device_class=SensorDeviceClass.DURATION,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        native_unit_of_measurement=UnitOfTime.HOURS,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: _get_nested(
+            s, "nodes", "steamGenerators", "evaporator", "usageHours"
+        ),
+    ),
+    AnovaOvenSensorDescription(
+        key="exhaust_fan_speed",
+        name="Exhaust fan speed",
+        icon="mdi:fan",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: _get_nested(s, "nodes", "exhaustFan", "speed"),
+    ),
+    AnovaOvenSensorDescription(
+        key="display_fan_speed",
+        name="Display fan speed",
+        icon="mdi:fan",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: _get_nested(s, "nodes", "displayFan", "speed"),
+    ),
+    AnovaOvenSensorDescription(
+        key="led_fan_speed",
+        name="LED fan speed",
+        icon="mdi:fan",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: _get_nested(s, "nodes", "ledFan", "speed"),
+    ),
+    AnovaOvenSensorDescription(
+        key="power_mains",
+        name="Mains voltage",
+        device_class=SensorDeviceClass.VOLTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfElectricPotential.VOLT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: _get_nested(s, "systemInfo", "powerMains"),
+    ),
+    AnovaOvenSensorDescription(
+        key="power_hertz",
+        name="Mains frequency",
+        device_class=SensorDeviceClass.FREQUENCY,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfFrequency.HERTZ,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: _get_nested(s, "systemInfo", "powerHertz"),
+    ),
+    AnovaOvenSensorDescription(
+        key="flash_free",
+        name="Flash free",
+        icon="mdi:memory",
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: _get_nested(s, "systemInfo", "flashFree"),
+    ),
+    AnovaOvenSensorDescription(
+        key="ram_free",
+        name="RAM free",
+        icon="mdi:memory",
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: _get_nested(s, "systemInfo", "ramFree"),
+    ),
+    AnovaOvenSensorDescription(
+        key="release_track",
+        name="Release track",
+        icon="mdi:tag",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: _get_nested(s, "systemInfo", "releaseTrack"),
+    ),
 )
 
 
@@ -379,6 +629,19 @@ def _timer_start_type_value(state: dict[str, Any]) -> str:
             return "Manual"
 
     return "None"
+
+
+def _total_heating_power(state: dict[str, Any]) -> int | float | None:
+    """Return total active heating wattage across elements and steam generators."""
+    values = [
+        _get_nested(state, "nodes", "heatingElements", "top", "watts"),
+        _get_nested(state, "nodes", "heatingElements", "bottom", "watts"),
+        _get_nested(state, "nodes", "heatingElements", "rear", "watts"),
+        _get_nested(state, "nodes", "steamGenerators", "boiler", "watts"),
+        _get_nested(state, "nodes", "steamGenerators", "evaporator", "watts"),
+    ]
+    numeric = [v for v in values if isinstance(v, (int, float))]
+    return sum(numeric) if numeric else None
 
 
 def _cook_session_attrs(state: dict[str, Any]) -> dict[str, Any]:

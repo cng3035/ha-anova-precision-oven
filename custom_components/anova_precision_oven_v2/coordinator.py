@@ -19,9 +19,17 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .const import (
     ACCESSORIES_APO,
+    CMD_APO_START,
+    DEFAULT_FAN_SPEED,
+    DEFAULT_HUMIDITY,
+    DEFAULT_TEMPERATURE_CELSIUS,
     DOMAIN,
     EVENT_APO_STATE,
     EVENT_APO_WIFI_LIST,
+    OVEN_TYPE_V1,
+    OVEN_TYPE_V2,
+    TEMP_MAX_CELSIUS,
+    TEMP_MIN_CELSIUS,
     WS_ENDPOINT,
     WS_MAX_MESSAGE_SIZE,
     WS_RECONNECT_DELAY,
@@ -91,6 +99,7 @@ class AnovaOvenCoordinator(DataUpdateCoordinator):
         self.token = token
         self.websocket = None
         self.devices: dict[str, dict[str, Any]] = {}
+        self._cook_settings: dict[str, dict[str, Any]] = {}
         self._running = False
         self._listen_task = None
         self._ssl_context: ssl.SSLContext | None = None
@@ -362,6 +371,190 @@ class AnovaOvenCoordinator(DataUpdateCoordinator):
         if device:
             return device.get("info")
         return None
+
+    def get_cook_settings(self, device_id: str) -> dict[str, Any]:
+        """Return current or pending cook settings for a device."""
+        if device_id in self._cook_settings:
+            return self._cook_settings[device_id]
+
+        state = self.get_device_state(device_id) or {}
+        nodes = state.get("nodes", {})
+        bulbs = nodes.get("temperatureBulbs", {})
+        steam = nodes.get("steamGenerators", {})
+        fan = nodes.get("fan", {})
+        elements = nodes.get("heatingElements", {})
+        timer = nodes.get("timer", {})
+        probe = nodes.get("temperatureProbe", {})
+
+        temp = (
+            bulbs.get("dry", {}).get("setpoint", {}).get("celsius")
+            or DEFAULT_TEMPERATURE_CELSIUS
+        )
+        humidity = steam.get("relativeHumidity", {}).get("setpoint")
+        if humidity is None:
+            humidity = steam.get("steamPercentage", {}).get("setpoint")
+        if humidity is None:
+            humidity = DEFAULT_HUMIDITY
+
+        raw_fan = fan.get("speed", DEFAULT_FAN_SPEED)
+        if isinstance(raw_fan, (int, float)):
+            if raw_fan <= 0:
+                fan_mode = "off"
+            elif raw_fan <= 33:
+                fan_mode = "low"
+            elif raw_fan <= 66:
+                fan_mode = "mid"
+            else:
+                fan_mode = "high"
+        elif isinstance(raw_fan, str) and raw_fan.lower() in (
+            "off",
+            "low",
+            "mid",
+            "high",
+        ):
+            fan_mode = raw_fan.lower()
+        else:
+            fan_mode = "high"
+
+        active_els = []
+        if elements.get("top", {}).get("on"):
+            active_els.append("Top")
+        if elements.get("bottom", {}).get("on"):
+            active_els.append("Bottom")
+        if elements.get("rear", {}).get("on"):
+            active_els.append("Rear")
+        if len(active_els) == 3:
+            el_preset = "All"
+        elif active_els:
+            el_preset = " + ".join(active_els)
+        else:
+            el_preset = "Top + Rear"
+
+        exhaust_vent = nodes.get("exhaustVent", {})
+        vent_open = (
+            exhaust_vent.get("state") == "open"
+            if "state" in exhaust_vent
+            else bool(nodes.get("vent", {}).get("open", False))
+        )
+
+        timer_initial = timer.get("initial")
+        timer_minutes = int(timer_initial // 60) if isinstance(timer_initial, (int, float)) else 0
+        probe_setpoint = probe.get("setpoint", {}).get("celsius")
+
+        settings = {
+            "temperature_celsius": float(temp),
+            "humidity": int(humidity),
+            "fan_mode": fan_mode,
+            "heating_elements": el_preset,
+            "vent_open": vent_open,
+            "timer_minutes": timer_minutes,
+            "probe_celsius": float(probe_setpoint) if probe_setpoint is not None else None,
+        }
+        self._cook_settings[device_id] = settings
+        return settings
+
+    async def async_update_cook_settings(
+        self, device_id: str, start: bool = False, **updates: Any
+    ) -> None:
+        """Update cook settings and send CMD_APO_START if cooking or start=True."""
+        settings = self.get_cook_settings(device_id)
+        settings.update(updates)
+        self.async_set_updated_data(self.devices)
+
+        state = self.get_device_state(device_id) or {}
+        mode = state.get("state", {}).get("mode", "idle")
+        if not start and mode not in ("cook", "preheat"):
+            return
+
+        payload = self._build_cook_payload(device_id, settings)
+        await self.send_command(device_id, CMD_APO_START, payload)
+        await self.async_request_refresh()
+
+    def _build_cook_payload(
+        self, device_id: str, settings: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Build a CMD_APO_START payload from cook settings."""
+        device_info = self.get_device_info(device_id)
+        device_type = (
+            device_info.get("type", OVEN_TYPE_V1) if device_info else OVEN_TYPE_V1
+        )
+
+        temperature = max(
+            TEMP_MIN_CELSIUS,
+            min(TEMP_MAX_CELSIUS, float(settings.get("temperature_celsius", DEFAULT_TEMPERATURE_CELSIUS))),
+        )
+        fahrenheit = round(temperature * 9 / 5 + 32)
+        humidity = max(0, min(100, int(settings.get("humidity", DEFAULT_HUMIDITY))))
+
+        fan_map = {"off": 0, "low": 25, "mid": 50, "high": 100}
+        fan_speed = fan_map.get(str(settings.get("fan_mode", "high")).lower(), DEFAULT_FAN_SPEED)
+
+        el_preset = settings.get("heating_elements", "Top + Rear")
+        el_map = {
+            "Top": {"top": {"on": True}, "bottom": {"on": False}, "rear": {"on": False}},
+            "Bottom": {"top": {"on": False}, "bottom": {"on": True}, "rear": {"on": False}},
+            "Rear": {"top": {"on": False}, "bottom": {"on": False}, "rear": {"on": True}},
+            "Top + Bottom": {"top": {"on": True}, "bottom": {"on": True}, "rear": {"on": False}},
+            "Top + Rear": {"top": {"on": True}, "bottom": {"on": False}, "rear": {"on": True}},
+            "Bottom + Rear": {"top": {"on": False}, "bottom": {"on": True}, "rear": {"on": True}},
+            "All": {"top": {"on": True}, "bottom": {"on": True}, "rear": {"on": True}},
+        }
+        heating_elements = el_map.get(el_preset, el_map["Top + Rear"])
+
+        stage: dict[str, Any] = {
+            "id": str(uuid.uuid4()),
+            "type": "cook",
+            "title": "Cook",
+            "description": "Home Assistant Cook",
+            "userActionRequired": False,
+            "temperatureBulbs": {
+                "mode": "dry",
+                "dry": {
+                    "setpoint": {
+                        "celsius": temperature,
+                        "fahrenheit": fahrenheit,
+                    }
+                },
+            },
+            "heatingElements": heating_elements,
+            "fan": {"speed": fan_speed},
+            "vent": {"open": bool(settings.get("vent_open", False))},
+        }
+
+        if device_type == OVEN_TYPE_V2:
+            stage["steamGenerators"] = {
+                "mode": "steam-percentage",
+                "steamPercentage": {"setpoint": humidity},
+            }
+        else:
+            stage["steamGenerators"] = {
+                "mode": "relative-humidity",
+                "relativeHumidity": {"setpoint": humidity},
+            }
+
+        timer_minutes = int(settings.get("timer_minutes", 0) or 0)
+        if timer_minutes > 0:
+            stage["timer"] = {"initial": timer_minutes * 60}
+
+        probe_celsius = settings.get("probe_celsius")
+        state = self.get_device_state(device_id) or {}
+        probe_connected = bool(
+            state.get("nodes", {}).get("temperatureProbe", {}).get("connected", False)
+        )
+        if probe_celsius is not None and probe_connected:
+            stage["temperatureProbe"] = {"setpoint": {"celsius": float(probe_celsius)}}
+
+        payload: dict[str, Any] = {
+            "stages": [stage],
+            "cookId": str(uuid.uuid4()),
+            "originSource": "api",
+        }
+
+        if device_type == OVEN_TYPE_V2:
+            payload["type"] = "v2"
+            payload["cookerId"] = device_id
+
+        return payload
 
 
 @dataclass

@@ -30,7 +30,12 @@ async def async_setup_entry(
             return
 
         known_devices.add(device_id)
-        async_add_entities([AnovaOvenLampSwitch(coordinator, device_id)])
+        async_add_entities(
+            [
+                AnovaOvenLampSwitch(coordinator, device_id),
+                AnovaOvenVentSwitch(coordinator, device_id),
+            ]
+        )
         _LOGGER.debug("Created switch entities for device %s", device_id)
 
     for device_id in coordinator.devices:
@@ -105,3 +110,44 @@ class AnovaOvenLampSwitch(AnovaOvenEntity, SwitchEntity):
             await self.coordinator.async_request_refresh()
         except Exception as err:
             _LOGGER.error("Failed to turn off lamp: %s", err)
+
+
+class AnovaOvenVentSwitch(AnovaOvenEntity, SwitchEntity):
+    """Oven exhaust vent switch (updates cook stage vent setting)."""
+
+    def __init__(
+        self,
+        coordinator: AnovaOvenCoordinator,
+        device_id: str,
+    ) -> None:
+        """Initialize the vent switch."""
+        super().__init__(coordinator, device_id)
+        self._attr_unique_id = f"{device_id}_vent_switch"
+        self._attr_name = "Vent"
+        self._attr_icon = "mdi:air-filter"
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return true if the vent is open."""
+        state = self.coordinator.get_device_state(self._device_id)
+        if not state:
+            return None
+        nodes = state.get("nodes", {})
+        exhaust = nodes.get("exhaustVent", {})
+        if "state" in exhaust:
+            return exhaust.get("state") == "open"
+        if "vent" in nodes:
+            return bool(nodes.get("vent", {}).get("open", False))
+        return bool(self.coordinator.get_cook_settings(self._device_id).get("vent_open", False))
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Open the vent."""
+        await self.coordinator.async_update_cook_settings(
+            self._device_id, start=False, vent_open=True
+        )
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Close the vent."""
+        await self.coordinator.async_update_cook_settings(
+            self._device_id, start=False, vent_open=False
+        )
