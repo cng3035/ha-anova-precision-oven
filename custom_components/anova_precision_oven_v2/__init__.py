@@ -29,13 +29,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: AnovaOvenConfigEntry) ->
     if hass.is_running:
         hass.async_create_background_task(
             coordinator.start_websocket(),
-            "anova_precision_oven_websocket",
+            "anova_precision_oven_v2_websocket",
         )
     else:
         async def _start_websocket(_event):
             hass.async_create_background_task(
                 coordinator.start_websocket(),
-                "anova_precision_oven_websocket",
+                "anova_precision_oven_v2_websocket",
             )
 
         entry.async_on_unload(

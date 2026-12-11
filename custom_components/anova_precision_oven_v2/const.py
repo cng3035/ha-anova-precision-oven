@@ -1,6 +1,6 @@
 """Constants for the Anova Precision Oven integration."""
 
-DOMAIN = "anova_precision_oven"
+DOMAIN = "anova_precision_oven_v2"
 
 CONF_TOKEN = "token"
 

@@ -157,12 +157,17 @@ class AnovaOvenClimate(AnovaOvenEntity, ClimateEntity):
         timer = nodes.get("timer", {})
         steam = nodes.get("steamGenerators", {})
 
+        humidity = steam.get("relativeHumidity", {}).get("current")
+        if humidity is None:
+            humidity = steam.get("steamPercentage", {}).get("current")
+
         attrs = {
             "temperature_mode": temp_bulbs.get("mode"),
+            "steam_mode": steam.get("mode"),
             "timer_mode": timer.get("mode"),
             "timer_current": timer.get("current"),
             "timer_initial": timer.get("initial"),
-            "humidity": steam.get("relativeHumidity", {}).get("current"),
+            "humidity": humidity,
         }
 
         if temp_bulbs.get("mode") == "wet":

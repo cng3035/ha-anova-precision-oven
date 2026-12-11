@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 import logging
 from typing import Any
 
@@ -20,6 +21,7 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from .coordinator import AnovaOvenConfigEntry, AnovaOvenCoordinator
 from .entity import AnovaOvenEntity
@@ -126,9 +128,10 @@ SENSOR_DESCRIPTIONS: tuple[AnovaOvenSensorDescription, ...] = (
         device_class=SensorDeviceClass.HUMIDITY,
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=PERCENTAGE,
-        value_fn=lambda s: _get_nested(
-            s, "nodes", "steamGenerators", "relativeHumidity", "current"
-        ),
+        value_fn=lambda s: _humidity_value(s, "current"),
+        extra_attrs_fn=lambda s: {
+            "steam_mode": _get_nested(s, "nodes", "steamGenerators", "mode"),
+        },
     ),
     AnovaOvenSensorDescription(
         key="timer",
@@ -136,10 +139,11 @@ SENSOR_DESCRIPTIONS: tuple[AnovaOvenSensorDescription, ...] = (
         device_class=SensorDeviceClass.DURATION,
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement=UnitOfTime.SECONDS,
-        value_fn=lambda s: _get_nested(s, "nodes", "timer", "current"),
+        value_fn=lambda s: _timer_value(s),
         extra_attrs_fn=lambda s: {
             "mode": _get_nested(s, "nodes", "timer", "mode"),
             "initial": _get_nested(s, "nodes", "timer", "initial"),
+            "started_at": _get_nested(s, "nodes", "timer", "startedAtTimestamp"),
         },
     ),
     AnovaOvenSensorDescription(
@@ -193,9 +197,7 @@ SENSOR_DESCRIPTIONS: tuple[AnovaOvenSensorDescription, ...] = (
         name="Humidity setpoint",
         device_class=SensorDeviceClass.HUMIDITY,
         native_unit_of_measurement=PERCENTAGE,
-        value_fn=lambda s: _get_nested(
-            s, "nodes", "steamGenerators", "relativeHumidity", "setpoint"
-        ),
+        value_fn=lambda s: _humidity_value(s, "setpoint"),
     ),
     AnovaOvenSensorDescription(
         key="fan_speed",
@@ -203,33 +205,22 @@ SENSOR_DESCRIPTIONS: tuple[AnovaOvenSensorDescription, ...] = (
         icon="mdi:fan",
         native_unit_of_measurement=PERCENTAGE,
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda s: _get_nested(s, "nodes", "fan", "speed"),
+        value_fn=lambda s: _fan_speed_value(s),
+        extra_attrs_fn=lambda s: {
+            "raw_speed": _get_nested(s, "nodes", "fan", "speed"),
+        },
     ),
     AnovaOvenSensorDescription(
         key="rack_position",
         name="Rack position",
         icon="mdi:grid",
-        value_fn=lambda s: (
-            s.get("rackPosition")
-            if s.get("rackPosition") is not None
-            else _get_nested(s, "stages", default=[{}])[0].get("rackPosition")
-            if isinstance(s.get("stages"), list) and s.get("stages")
-            else None
-        ),
+        value_fn=lambda s: _rack_position_value(s),
     ),
     AnovaOvenSensorDescription(
         key="timer_start_type",
         name="Timer start type",
         icon="mdi:timer-cog",
-        value_fn=lambda s: {
-            "when-preheated": "When preheated",
-            "immediately": "Immediately",
-            "manual": "Manual",
-            "on-detection": "On detection",
-        }.get(
-            _get_nested(s, "nodes", "timer", "startType") or "",
-            _get_nested(s, "nodes", "timer", "startType"),
-        ),
+        value_fn=lambda s: _timer_start_type_value(s),
     ),
     AnovaOvenSensorDescription(
         key="heating_elements",
@@ -266,20 +257,142 @@ SENSOR_DESCRIPTIONS: tuple[AnovaOvenSensorDescription, ...] = (
         key="cook_session",
         name="Cook session",
         icon="mdi:chef-hat",
-        value_fn=lambda s: s.get("cookId") or "idle",
-        extra_attrs_fn=lambda s: {
-            k: v
-            for k, v in {
-                "origin_source": s.get("originSource"),
-                "cook_type": s.get("type"),
-                "stage_count": len(s.get("stages", []))
-                if s.get("stages")
-                else None,
-            }.items()
-            if v is not None
-        },
+        value_fn=lambda s: (
+            s.get("cookId") or _get_nested(s, "cook", "cookId") or "idle"
+        ),
+        extra_attrs_fn=lambda s: _cook_session_attrs(s),
     ),
 )
+
+
+def _humidity_value(state: dict[str, Any], field: str) -> Any:
+    """Return humidity or steam percentage value for v1 and v2 ovens."""
+    val = _get_nested(state, "nodes", "steamGenerators", "relativeHumidity", field)
+    if val is not None:
+        return val
+    return _get_nested(state, "nodes", "steamGenerators", "steamPercentage", field)
+
+
+def _fan_speed_value(state: dict[str, Any]) -> int | float | None:
+    """Return numeric fan speed percentage for both v1 numeric and v2 string speeds."""
+    speed = _get_nested(state, "nodes", "fan", "speed")
+    if isinstance(speed, (int, float)):
+        return speed
+    if isinstance(speed, str):
+        mapping = {
+            "off": 0,
+            "low": 25,
+            "mid": 50,
+            "medium": 50,
+            "high": 100,
+        }
+        mapped = mapping.get(speed.lower())
+        if mapped is not None:
+            return mapped
+        try:
+            return float(speed)
+        except ValueError:
+            return None
+    return None
+
+
+def _timer_value(state: dict[str, Any]) -> int | None:
+    """Return remaining timer seconds for v1 (current) and v2 (initial + startedAtTimestamp)."""
+    current = _get_nested(state, "nodes", "timer", "current")
+    if current is not None:
+        return current
+
+    timer = _get_nested(state, "nodes", "timer")
+    if not isinstance(timer, dict):
+        return None
+
+    mode = timer.get("mode")
+    initial = timer.get("initial")
+    started_at_str = timer.get("startedAtTimestamp")
+
+    if mode == "running" and started_at_str and isinstance(initial, (int, float)):
+        started_at = dt_util.parse_datetime(started_at_str)
+        if started_at is not None:
+            elapsed = (dt_util.utcnow() - started_at).total_seconds()
+            return max(0, round(initial - elapsed))
+
+    if mode == "completed":
+        return 0
+
+    if isinstance(initial, (int, float)):
+        return int(initial)
+
+    if mode == "idle":
+        return 0
+
+    return None
+
+
+def _get_stages(state: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return cook stages list from v1 or v2 state."""
+    stages = state.get("stages")
+    if isinstance(stages, list) and stages:
+        return stages
+    stages = _get_nested(state, "cook", "stages")
+    if isinstance(stages, list) and stages:
+        return stages
+    return []
+
+
+def _rack_position_value(state: dict[str, Any]) -> Any:
+    """Return rack position from v1 or v2 state, or 'Not set' when absent."""
+    if state.get("rackPosition") is not None:
+        return state.get("rackPosition")
+    stages = _get_stages(state)
+    if stages:
+        pos = stages[0].get("rackPosition")
+        if pos is not None:
+            return pos
+    return "Not set"
+
+
+def _timer_start_type_value(state: dict[str, Any]) -> str:
+    """Return timer start type for v1 (startType) and v2 (cook stage entry conditions)."""
+    start_type = _get_nested(state, "nodes", "timer", "startType")
+    if start_type:
+        return {
+            "when-preheated": "When preheated",
+            "immediately": "Immediately",
+            "manual": "Manual",
+            "on-detection": "On detection",
+        }.get(start_type, str(start_type))
+
+    stages = _get_stages(state)
+    if stages:
+        idx = _get_nested(state, "cook", "activeStageIndex", default=0)
+        if not isinstance(idx, int) or idx < 0 or idx >= len(stages):
+            idx = 0
+        conds = _get_nested(stages[idx], "entry", "conditions", "and")
+        if isinstance(conds, dict):
+            keys_str = " ".join(conds.keys()).lower()
+            if "temperaturebulb" in keys_str:
+                return "When preheated"
+            if "probe" in keys_str:
+                return "On detection"
+            if not conds:
+                return "Immediately"
+            return "Manual"
+
+    return "None"
+
+
+def _cook_session_attrs(state: dict[str, Any]) -> dict[str, Any]:
+    """Return cook session attributes for v1 and v2."""
+    cook = state.get("cook") if isinstance(state.get("cook"), dict) else {}
+    stages = _get_stages(state)
+    raw = {
+        "origin_source": state.get("originSource") or cook.get("originSource"),
+        "cook_type": state.get("type") or cook.get("cookableType"),
+        "stage_count": len(stages) if stages else None,
+        "active_stage_index": cook.get("activeStageIndex"),
+        "active_stage_mode": cook.get("activeStageMode"),
+    }
+    return {k: v for k, v in raw.items() if v is not None}
 
 
 def _heating_elements_value(state: dict[str, Any]) -> str | None:

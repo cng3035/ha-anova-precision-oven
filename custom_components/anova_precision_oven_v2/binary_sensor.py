@@ -71,11 +71,18 @@ BINARY_SENSOR_DESCRIPTIONS: tuple[AnovaOvenBinarySensorDescription, ...] = (
         key="vent",
         name="Vent",
         device_class=BinarySensorDeviceClass.OPENING,
-        is_on_fn=lambda s: s.get("nodes", {})
-        .get("vent", {})
-        .get("open", False),
+        is_on_fn=lambda s: _vent_is_open(s),
     ),
 )
+
+
+def _vent_is_open(state: dict[str, Any]) -> bool:
+    """Return whether the oven vent is open for v1 (vent.open) and v2 (exhaustVent.state)."""
+    nodes = state.get("nodes", {})
+    exhaust_vent = nodes.get("exhaustVent")
+    if isinstance(exhaust_vent, dict) and "state" in exhaust_vent:
+        return exhaust_vent.get("state") == "open"
+    return bool(nodes.get("vent", {}).get("open", False))
 
 
 async def async_setup_entry(

@@ -32,15 +32,15 @@ _LOGGER = logging.getLogger(__name__)
 _REDACTED = "[REDACTED]"
 
 _INTEGRATION_LOGGER_NAMES = (
-    "custom_components.anova_precision_oven",
-    "custom_components.anova_precision_oven.coordinator",
-    "custom_components.anova_precision_oven.config_flow",
-    "custom_components.anova_precision_oven.sensor",
-    "custom_components.anova_precision_oven.binary_sensor",
-    "custom_components.anova_precision_oven.climate",
-    "custom_components.anova_precision_oven.switch",
-    "custom_components.anova_precision_oven.entity",
-    "custom_components.anova_precision_oven.diagnostics",
+    f"custom_components.{DOMAIN}",
+    f"custom_components.{DOMAIN}.coordinator",
+    f"custom_components.{DOMAIN}.config_flow",
+    f"custom_components.{DOMAIN}.sensor",
+    f"custom_components.{DOMAIN}.binary_sensor",
+    f"custom_components.{DOMAIN}.climate",
+    f"custom_components.{DOMAIN}.switch",
+    f"custom_components.{DOMAIN}.entity",
+    f"custom_components.{DOMAIN}.diagnostics",
 )
 
 

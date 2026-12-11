@@ -1,0 +1,12 @@
+{
+  "domain": "anova_precision_oven_v2",
+  "name": "Anova Precision Oven V2",
+  "codeowners": ["@cng3035"],
+  "config_flow": true,
+  "documentation": "https://github.com/cng3035/ha-anova-precision-oven",
+  "integration_type": "device",
+  "iot_class": "cloud_push",
+  "issue_tracker": "https://github.com/cng3035/ha-anova-precision-oven/issues",
+  "requirements": ["websockets>=12.0"],
+  "version": "1.4.0"
+}

@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "title": "Anova Precision Oven",
+        "title": "Anova Precision Oven V2",
         "description": "Enter your Anova Personal Access Token",
         "data": {
           "token": "Personal Access Token"

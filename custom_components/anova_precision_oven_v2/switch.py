@@ -65,7 +65,26 @@ class AnovaOvenLampSwitch(AnovaOvenEntity, SwitchEntity):
         if not state:
             return None
 
-        return state.get("nodes", {}).get("lamp", {}).get("on", False)
+        nodes = state.get("nodes", {})
+        if "lamp" in nodes:
+            return nodes.get("lamp", {}).get("on", False)
+        if "cavityLamp" in nodes:
+            return nodes.get("cavityLamp", {}).get("on", False)
+        return nodes.get("doorLamp", {}).get("on", False)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return additional lamp attributes for v2 ovens."""
+        state = self.coordinator.get_device_state(self._device_id)
+        if not state:
+            return {}
+        nodes = state.get("nodes", {})
+        attrs: dict[str, Any] = {}
+        if "cavityLamp" in nodes:
+            attrs["cavity_lamp"] = nodes["cavityLamp"].get("on", False)
+        if "doorLamp" in nodes:
+            attrs["door_lamp"] = nodes["doorLamp"].get("on", False)
+        return attrs
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn on the lamp."""
