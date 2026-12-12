@@ -534,7 +534,10 @@ class AnovaOvenCoordinator(DataUpdateCoordinator):
 
         timer_minutes = int(settings.get("timer_minutes", 0) or 0)
         if timer_minutes > 0:
-            stage["timer"] = {"initial": timer_minutes * 60}
+            stage["timer"] = {
+                "initial": timer_minutes * 60,
+                "startType": "immediately",
+            }
 
         probe_celsius = settings.get("probe_celsius")
         state = self.get_device_state(device_id) or {}
