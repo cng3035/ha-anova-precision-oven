@@ -520,24 +520,25 @@ class AnovaOvenCoordinator(DataUpdateCoordinator):
         if device_type == OVEN_TYPE_V2:
             do_block: dict[str, Any] = {
                 "type": "cook",
+                "fan": {"speed": fan_speed},
+                "heatingElements": heating_elements,
+                "exhaustVent": {
+                    "state": "open" if settings.get("vent_open", False) else "closed"
+                },
                 "temperatureBulbs": {
                     "mode": "dry",
                     "dry": {
                         "setpoint": {
-                            "celsius": temperature,
+                            "celsius": round(temperature, 2),
                         }
                     },
                 },
-                "heatingElements": heating_elements,
-                "fan": {"speed": fan_speed},
-                "exhaustVent": {
-                    "state": "open" if settings.get("vent_open", False) else "closed"
-                },
-                "steamGenerators": {
+            }
+            if humidity > 0:
+                do_block["steamGenerators"] = {
                     "mode": "steam-percentage",
                     "steamPercentage": {"setpoint": humidity},
-                },
-            }
+                }
             if timer_minutes > 0:
                 do_block["timer"] = {"initial": timer_minutes * 60}
 
@@ -546,9 +547,6 @@ class AnovaOvenCoordinator(DataUpdateCoordinator):
 
             stage: dict[str, Any] = {
                 "id": str(uuid.uuid4()),
-                "title": "",
-                "description": "",
-                "entry": {"conditions": {"and": {}}},
                 "do": do_block,
                 "exit": {
                     "conditions": {
@@ -559,6 +557,9 @@ class AnovaOvenCoordinator(DataUpdateCoordinator):
                         )
                     }
                 },
+                "title": "",
+                "description": "",
+                "rackPosition": 3,
             }
         else:
             stage = {
@@ -602,6 +603,7 @@ class AnovaOvenCoordinator(DataUpdateCoordinator):
         if device_type == OVEN_TYPE_V2:
             payload["type"] = OVEN_TYPE_V2
             payload["cookerId"] = device_id
+            payload["cookableId"] = ""
             payload["cookableType"] = "manual"
             payload["title"] = ""
 
