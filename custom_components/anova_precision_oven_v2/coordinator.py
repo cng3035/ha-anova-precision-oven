@@ -530,6 +530,9 @@ class AnovaOvenCoordinator(DataUpdateCoordinator):
                 },
                 "heatingElements": heating_elements,
                 "fan": {"speed": fan_speed},
+                "exhaustVent": {
+                    "state": "open" if settings.get("vent_open", False) else "closed"
+                },
                 "steamGenerators": {
                     "mode": "steam-percentage",
                     "steamPercentage": {"setpoint": humidity},
@@ -544,6 +547,7 @@ class AnovaOvenCoordinator(DataUpdateCoordinator):
             stage: dict[str, Any] = {
                 "id": str(uuid.uuid4()),
                 "title": "",
+                "description": "",
                 "entry": {"conditions": {"and": {}}},
                 "do": do_block,
                 "exit": {
@@ -596,8 +600,10 @@ class AnovaOvenCoordinator(DataUpdateCoordinator):
         }
 
         if device_type == OVEN_TYPE_V2:
-            payload["type"] = "v2"
+            payload["type"] = OVEN_TYPE_V2
             payload["cookerId"] = device_id
+            payload["cookableType"] = "manual"
+            payload["title"] = ""
 
         return payload
 
