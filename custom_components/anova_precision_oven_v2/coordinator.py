@@ -302,6 +302,16 @@ class AnovaOvenCoordinator(DataUpdateCoordinator):
                 self.devices[device_id]["state"] = actual_state
                 self.async_set_updated_data(self.devices)
 
+            elif command == "RESPONSE":
+                payload = data.get("payload", {})
+                if isinstance(payload, dict) and payload.get("status") != "ok":
+                    _LOGGER.warning("Anova command response error: %s", data)
+                else:
+                    _LOGGER.debug("Anova command response: %s", data)
+
+            else:
+                _LOGGER.debug("Unhandled Anova WebSocket message %s: %s", command, data)
+
         except json.JSONDecodeError as err:
             _LOGGER.warning("Failed to decode WebSocket message: %s", err)
         except Exception as err:
@@ -500,52 +510,84 @@ class AnovaOvenCoordinator(DataUpdateCoordinator):
             "All": {"top": {"on": True}, "bottom": {"on": True}, "rear": {"on": True}},
         }
         heating_elements = el_map.get(el_preset, el_map["Top + Rear"])
-
-        stage: dict[str, Any] = {
-            "id": str(uuid.uuid4()),
-            "type": "cook",
-            "title": "Cook",
-            "description": "Home Assistant Cook",
-            "userActionRequired": False,
-            "temperatureBulbs": {
-                "mode": "dry",
-                "dry": {
-                    "setpoint": {
-                        "celsius": temperature,
-                        "fahrenheit": fahrenheit,
-                    }
-                },
-            },
-            "heatingElements": heating_elements,
-            "fan": {"speed": fan_speed},
-            "vent": {"open": bool(settings.get("vent_open", False))},
-        }
-
-        if device_type == OVEN_TYPE_V2:
-            stage["steamGenerators"] = {
-                "mode": "steam-percentage",
-                "steamPercentage": {"setpoint": humidity},
-            }
-        else:
-            stage["steamGenerators"] = {
-                "mode": "relative-humidity",
-                "relativeHumidity": {"setpoint": humidity},
-            }
-
         timer_minutes = int(settings.get("timer_minutes", 0) or 0)
-        if timer_minutes > 0:
-            stage["timer"] = {
-                "initial": timer_minutes * 60,
-                "startType": "immediately",
-            }
-
         probe_celsius = settings.get("probe_celsius")
         state = self.get_device_state(device_id) or {}
         probe_connected = bool(
             state.get("nodes", {}).get("temperatureProbe", {}).get("connected", False)
         )
-        if probe_celsius is not None and probe_connected:
-            stage["temperatureProbe"] = {"setpoint": {"celsius": float(probe_celsius)}}
+
+        if device_type == OVEN_TYPE_V2:
+            do_block: dict[str, Any] = {
+                "type": "cook",
+                "temperatureBulbs": {
+                    "mode": "dry",
+                    "dry": {
+                        "setpoint": {
+                            "celsius": temperature,
+                        }
+                    },
+                },
+                "heatingElements": heating_elements,
+                "fan": {"speed": fan_speed},
+                "steamGenerators": {
+                    "mode": "steam-percentage",
+                    "steamPercentage": {"setpoint": humidity},
+                },
+            }
+            if timer_minutes > 0:
+                do_block["timer"] = {"initial": timer_minutes * 60}
+
+            if probe_celsius is not None and probe_connected:
+                do_block["temperatureProbe"] = {"setpoint": {"celsius": float(probe_celsius)}}
+
+            stage: dict[str, Any] = {
+                "id": str(uuid.uuid4()),
+                "title": "",
+                "entry": {"conditions": {"and": {}}},
+                "do": do_block,
+                "exit": {
+                    "conditions": {
+                        "and": (
+                            {"nodes.timer.mode": {"=": "completed"}}
+                            if timer_minutes > 0
+                            else {}
+                        )
+                    }
+                },
+            }
+        else:
+            stage = {
+                "id": str(uuid.uuid4()),
+                "type": "cook",
+                "title": "Cook",
+                "description": "Home Assistant Cook",
+                "userActionRequired": False,
+                "temperatureBulbs": {
+                    "mode": "dry",
+                    "dry": {
+                        "setpoint": {
+                            "celsius": temperature,
+                            "fahrenheit": fahrenheit,
+                        }
+                    },
+                },
+                "heatingElements": heating_elements,
+                "fan": {"speed": fan_speed},
+                "vent": {"open": bool(settings.get("vent_open", False))},
+                "steamGenerators": {
+                    "mode": "relative-humidity",
+                    "relativeHumidity": {"setpoint": humidity},
+                },
+            }
+            if timer_minutes > 0:
+                stage["timer"] = {
+                    "initial": timer_minutes * 60,
+                    "startType": "immediately",
+                }
+
+            if probe_celsius is not None and probe_connected:
+                stage["temperatureProbe"] = {"setpoint": {"celsius": float(probe_celsius)}}
 
         payload: dict[str, Any] = {
             "stages": [stage],

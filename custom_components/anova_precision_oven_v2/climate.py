@@ -283,10 +283,12 @@ class AnovaOvenClimate(AnovaOvenEntity, ClimateEntity):
         await self._async_turn_off()
 
     async def _async_turn_on(self) -> None:
-        """Start cooking with current or default temperature."""
+        """Start cooking with current, pending, or default temperature."""
         target_temp = self.target_temperature
         if target_temp is None:
-            target_temp = DEFAULT_TEMPERATURE_CELSIUS
+            target_temp = self.coordinator.get_cook_settings(self._device_id).get(
+                "temperature_celsius", DEFAULT_TEMPERATURE_CELSIUS
+            )
 
         await self._async_start_cook(target_temp)
 
