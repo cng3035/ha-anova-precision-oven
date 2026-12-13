@@ -305,12 +305,12 @@ class AnovaOvenCoordinator(DataUpdateCoordinator):
             elif command == "RESPONSE":
                 payload = data.get("payload", {})
                 if isinstance(payload, dict) and payload.get("status") != "ok":
-                    _LOGGER.warning("Anova command response error: %s", data)
+                    _LOGGER.warning("Anova command response error: %s", json.dumps(data))
                 else:
-                    _LOGGER.debug("Anova command response: %s", data)
+                    _LOGGER.debug("Anova command response: %s", json.dumps(data))
 
             else:
-                _LOGGER.debug("Unhandled Anova WebSocket message %s: %s", command, data)
+                _LOGGER.debug("Unhandled Anova WebSocket message %s: %s", command, json.dumps(data))
 
         except json.JSONDecodeError as err:
             _LOGGER.warning("Failed to decode WebSocket message: %s", err)
