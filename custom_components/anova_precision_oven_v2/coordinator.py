@@ -350,7 +350,7 @@ class AnovaOvenCoordinator(DataUpdateCoordinator):
 
         try:
             await self.websocket.send(json.dumps(message))
-            _LOGGER.debug("Sent command %s to device %s", command, device_id)
+            _LOGGER.debug("Sent command %s: %s", command, json.dumps(message))
         except WebSocketException as err:
             _LOGGER.error(
                 "Failed to send command %s: %s", command, type(err).__name__
@@ -407,7 +407,10 @@ class AnovaOvenCoordinator(DataUpdateCoordinator):
             humidity = DEFAULT_HUMIDITY
 
         raw_fan = fan.get("speed", DEFAULT_FAN_SPEED)
-        if isinstance(raw_fan, (int, float)):
+        is_idle = state.get("state", {}).get("mode", "idle") == "idle"
+        if is_idle:
+            fan_mode = "high"
+        elif isinstance(raw_fan, (int, float)):
             if raw_fan <= 0:
                 fan_mode = "off"
             elif raw_fan <= 33:
@@ -510,6 +513,8 @@ class AnovaOvenCoordinator(DataUpdateCoordinator):
             "All": {"top": {"on": True}, "bottom": {"on": True}, "rear": {"on": True}},
         }
         heating_elements = el_map.get(el_preset, el_map["Top + Rear"])
+        if fan_speed == 0 and heating_elements.get("rear", {}).get("on"):
+            fan_speed = 100
         timer_minutes = int(settings.get("timer_minutes", 0) or 0)
         probe_celsius = settings.get("probe_celsius")
         state = self.get_device_state(device_id) or {}
@@ -547,6 +552,7 @@ class AnovaOvenCoordinator(DataUpdateCoordinator):
 
             stage: dict[str, Any] = {
                 "id": str(uuid.uuid4()),
+                "entry": {"conditions": {"and": {}}},
                 "do": do_block,
                 "exit": {
                     "conditions": {
