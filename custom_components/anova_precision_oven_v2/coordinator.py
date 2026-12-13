@@ -409,7 +409,7 @@ class AnovaOvenCoordinator(DataUpdateCoordinator):
         raw_fan = fan.get("speed", DEFAULT_FAN_SPEED)
         is_idle = state.get("state", {}).get("mode", "idle") == "idle"
         if is_idle:
-            fan_mode = "high"
+            fan_mode = "off"
         elif isinstance(raw_fan, (int, float)):
             if raw_fan <= 0:
                 fan_mode = "off"
@@ -441,7 +441,7 @@ class AnovaOvenCoordinator(DataUpdateCoordinator):
         elif active_els:
             el_preset = " + ".join(active_els)
         else:
-            el_preset = "Top + Rear"
+            el_preset = "Top + Bottom"
 
         exhaust_vent = nodes.get("exhaustVent", {})
         vent_open = (
@@ -527,9 +527,6 @@ class AnovaOvenCoordinator(DataUpdateCoordinator):
                 "type": "cook",
                 "fan": {"speed": fan_speed},
                 "heatingElements": heating_elements,
-                "exhaustVent": {
-                    "state": "open" if settings.get("vent_open", False) else "closed"
-                },
                 "temperatureBulbs": {
                     "mode": "dry",
                     "dry": {
@@ -538,12 +535,13 @@ class AnovaOvenCoordinator(DataUpdateCoordinator):
                         }
                     },
                 },
-            }
-            if humidity > 0:
-                do_block["steamGenerators"] = {
+                "steamGenerators": {
                     "mode": "steam-percentage",
                     "steamPercentage": {"setpoint": humidity},
-                }
+                },
+            }
+            if settings.get("vent_open", False):
+                do_block["exhaustVent"] = {"state": "open"}
             if timer_minutes > 0:
                 do_block["timer"] = {"initial": timer_minutes * 60}
 
