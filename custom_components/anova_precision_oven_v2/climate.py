@@ -142,6 +142,16 @@ class AnovaOvenClimate(AnovaOvenEntity, ClimateEntity):
         if not state:
             return None
 
+        if (
+            self.hvac_mode == HVACMode.OFF
+            and self._device_id in self.coordinator._cook_settings
+        ):
+            staged = self.coordinator._cook_settings[self._device_id].get(
+                "temperature_celsius"
+            )
+            if staged is not None:
+                return staged
+
         return (
             state.get("nodes", {})
             .get("temperatureBulbs", {})
@@ -283,12 +293,19 @@ class AnovaOvenClimate(AnovaOvenEntity, ClimateEntity):
         await self._async_turn_off()
 
     async def _async_turn_on(self) -> None:
-        """Start cooking with current, pending, or default temperature."""
-        target_temp = self.target_temperature
-        if target_temp is None:
-            target_temp = self.coordinator.get_cook_settings(self._device_id).get(
-                "temperature_celsius", DEFAULT_TEMPERATURE_CELSIUS
+        """Start cooking with staged, current, or default temperature."""
+        staged_temp = self.coordinator._cook_settings.get(self._device_id, {}).get(
+            "temperature_celsius"
+        )
+        target_temp = (
+            staged_temp
+            if staged_temp is not None
+            else (
+                self.target_temperature
+                if self.target_temperature is not None
+                else DEFAULT_TEMPERATURE_CELSIUS
             )
+        )
 
         await self._async_start_cook(target_temp)
 
